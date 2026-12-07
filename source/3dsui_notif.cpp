@@ -66,6 +66,13 @@ typedef struct {
 
 static PlainNotification notifMsg = {0};
 static PlainNotification notifFps = {0};
+// The top-right corner shows the frame rate (Show FPS) and/or a tag (the depth profile in use)
+static char cornerFps[16];
+static char cornerTag[16];
+
+static bool notif3dsCornerShown() {
+    return settings3DS.ShowFPS || cornerTag[0];
+}
 static RichNotification notifRich = {0};
 static PlainNotification notifMsgPending = {0};
 static RichPendingNotification notifRichPending = {0};
@@ -208,7 +215,7 @@ static void notif3dsSyncRichText() {
     u16 *dst = notif3dsBeginTextTexture(UI_NOTIF_RICH);
     int w = tex->width;
 
-    int fpsBoxW = settings3DS.ShowFPS ? (notifFps.textWidth + notifFps.paddingX * 2) : 0;
+    int fpsBoxW = notif3dsCornerShown() ? (notifFps.textWidth + notifFps.paddingX * 2) : 0;
     int budget = settings3DS.GameScreenWidth - RICH_MARGIN * 2 - RICH_CHROME_W - fpsBoxW;
     int maxTextW = budget < w ? budget : w;
     if (maxTextW < 0) maxTextW = 0;
@@ -539,9 +546,14 @@ void notif3dsHideRich() {
     notifRichHasPending = false;
 }
 
-void notif3dsFpsUpdate(float fps) {
-    char newText[64];
-    snprintf(newText, sizeof(newText), "%.1f", fps);
+static void notif3dsComposeCorner() {
+    char newText[NOTIF_TEXT_MAX];
+    if (cornerTag[0] && settings3DS.ShowFPS)
+        snprintf(newText, sizeof(newText), "%s  %s", cornerTag, cornerFps);
+    else if (cornerTag[0])
+        snprintf(newText, sizeof(newText), "%s", cornerTag);
+    else
+        snprintf(newText, sizeof(newText), "%s", cornerFps);
 
     if (strcmp(newText, notifFps.text) != 0) {
         snprintf(notifFps.text, sizeof(notifFps.text), "%s", newText);
@@ -552,6 +564,16 @@ void notif3dsFpsUpdate(float fps) {
 
         notifFps.dirty = true;
     }
+}
+
+void notif3dsFpsUpdate(float fps) {
+    snprintf(cornerFps, sizeof(cornerFps), "%.1f", fps);
+    notif3dsComposeCorner();
+}
+
+void notif3dsSetTag(const char *tag) {
+    snprintf(cornerTag, sizeof(cornerTag), "%s", tag ? tag : "");
+    notif3dsComposeCorner();   // also catches Show FPS turned on or off
 }
 
 void notif3dsTick() {
@@ -765,7 +787,7 @@ void notif3dsSync() {
         notifMsg.dirty = false;
     }
 
-    if (settings3DS.ShowFPS && notifFps.dirty) {
+    if (notif3dsCornerShown() && notifFps.dirty) {
         notifFps.textWidth = notif3dsSyncTexture(UI_NOTIF_FPS, notifFps.text, 0xFFFFFFFF);
         notifFps.dirty = false;
     }
@@ -800,7 +822,7 @@ bool notif3dsIsVisible(SGPU_TEXTURE_ID textureId) {
     bool paused = GPU3DS.emulatorState == EMUSTATE_PAUSEMENU;
 
     if (textureId == UI_NOTIF_FPS) {
-        return settings3DS.ShowFPS && !paused;
+        return notif3dsCornerShown() && !paused;
     }
     if (textureId == UI_NOTIF_RICH) {
         return notifRich.state != NOTIF_STATE_HIDDEN && !paused;

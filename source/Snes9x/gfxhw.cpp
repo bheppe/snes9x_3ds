@@ -3912,6 +3912,10 @@ void S9xUpdateScreenHardware ()
 	// veto this segment, so trim-skipped ranges still flush deferred catch-up.
 	bool RenderThisSection = anyLayerDeferred ? true : S9xTrimBlackScanlines(&IPPU.BrightnessSections);
 
+	// Switch Profile by Scene: how the PPU is set up for these lines (black lines are trimmed off above)
+	if (RenderThisSection && settings3DS.Stereo3DLayers)
+		gpu3dsStereoSceneNote(ICPU.Frame, (int)GFX.EndY - (int)GFX.StartY + 1);
+
 	// set render state to default
 	renderState = GPU3DS.currentRenderState;
 	renderState.textureEnv = TEX_ENV_REPLACE_COLOR;

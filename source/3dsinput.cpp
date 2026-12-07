@@ -2,6 +2,7 @@
 #include <3ds.h>
 
 #include "3dsimpl.h"
+#include "3dsimpl_gpu.h"
 #include "3dsgpu.h"
 #include "3dssettings.h"
 #include "3dsinput.h"
@@ -177,8 +178,18 @@ u32 input3dsScanInputForEmulation()
         if (hotkeyPressed(HOTKEY_SWAP_DEPTH_PROFILE, currKeysHeld, keysDown)) {
             settings3dsSwapDepthProfile();
             GPU3DS.gameScreenBufferDesync = true;
-            notif3dsTrigger(Notif::Misc, Notif::Type::Info, 1000,
-                settings3DS.StereoProfile ? "Depth profile B" : "Depth profile A");
+            // Switch Profile by Scene: the profile picked here is the one for this scene
+            int from = -1;
+            int learned = settings3DS.StereoSceneSwitch ? gpu3dsStereoSceneLearn(&from) : 0;
+            char msg[48];
+            char letter = 'A' + settings3DS.StereoProfile;
+            if (learned == 2)
+                snprintf(msg, sizeof(msg), "Depth profile %c, scene moved from %c", letter, 'A' + from);
+            else if (learned == 1)
+                snprintf(msg, sizeof(msg), "Depth profile %c, scene learned", letter);
+            else
+                snprintf(msg, sizeof(msg), "Depth profile %c", letter);
+            notif3dsTrigger(Notif::Misc, Notif::Type::Info, learned ? 1500 : 1000, msg);
         }
 
         if (hotkeyPressed(HOTKEY_TOGGLE_GUIDE, currKeysHeld, keysDown)) {
