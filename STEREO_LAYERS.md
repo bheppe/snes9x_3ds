@@ -44,6 +44,28 @@ Example Manual depths for ActRaiser action stages: BG1 -1, BG2 -4, BG3 +3, BG4 -
 
 Game configs saved by the first release (v1.61-layers1) keep working: they load as Manual with their own depths.
 
+## Switch Profile by Scene
+Settings tab, **3D Layer Depth (this game)**, under **Depth Profile**: **Switch Profile by Scene** (off by default,
+saved per game). Many games set up their layers differently from scene to scene (Fire Emblem: Seisen no Keifu's map
+and its battles, EarthBound's overworld and its fights), so one set of depths doesn't fit both. With this on, the depth
+profile (A or B) follows the scene by itself once it has been shown which profile goes with which scene:
+
+- Pick A or B in the menu, or press the **Swap Depth Profile** hotkey, while a scene is on screen: that scene is learned
+  for that profile ("Depth profile B, scene learned"). From then on, whenever the scene comes back, the profile switches
+  to it (after 6 frames of it, so a flash or a fade doesn't switch anything).
+- The scene you played for at least 2 seconds just before, with the other profile, is learned for that profile at the
+  same time. So in Fire Emblem one press of the hotkey in the first battle learns the battle for B and the map for A.
+- Scenes that haven't been learned keep the profile in use. Up to 8 scenes per profile; the oldest is forgotten first.
+  Picking a profile in a scene learned for the other one moves it ("scene moved from A").
+- The menu shows how many scenes each profile has and which profile the scene on screen belongs to ("new" if none).
+  **Forget Learned Scenes** clears them.
+
+A scene is told apart by how the game sets up the PPU for most of the frame's lines: the BG mode, which layers are on the
+main and sub screens, and where each of those layers keeps its tile map and tiles in VRAM. Scrolling, colours, windows
+and brightness don't count, so a scene stays the same scene while it scrolls or fades. Two scenes the game sets up
+exactly alike can't be told apart; picking a profile in one then moves the other along with it.
+The learned scenes are saved in `configs/<game>.scn`, next to the game's own config, when the game config is saved.
+
 ## Mode 7 Floor Tilt
 Settings tab, **3D Layer Depth (this game)**, in every Depth Mode: **Mode 7 Floor Tilt** (0 to 8, default 6, saved per
 game). When a game draws a perspective Mode 7 floor (F-Zero, Super Mario Kart, Pilotwings), the floor recedes: its
@@ -70,7 +92,7 @@ Depths and notes for the built-in list come from SWChris, who tested them on a N
   - Setting C, Link can walk under a bridge or overhang, or is on stairs: BG1 -4, BG2 0, BG3 3, BG4 0, Sprite -1.
   - Set Mode 7 to 8.
   - With any of these, sprites on the layer Link is not on will look indented into the ground, but Link looks right.
-  - Switching depths per scene would need three per-scene profiles, which this fork does not have yet.
+  - Switching depths per scene would need three per-scene profiles; **Switch Profile by Scene** covers two of them.
 - **Secret of Mana**: Set the Mode 7 setting to 8.
 - **Star Fox 2**: the default Crop Top/Bottom Scanlines cut off the text boxes, so this game starts with both at 0
   (Settings tab, **Crop & Overscan**). A saved game config keeps whatever you set.

@@ -6,6 +6,9 @@
 #define STEREO_DEPTH_RECOMMENDED   1   // list for known games, otherwise a general preset (default)
 #define STEREO_DEPTH_AUTO          2   // estimated from layer scroll speeds, Recommended while nothing scrolls
 
+// Switch Profile by Scene: scenes learned per depth profile (A, B)
+#define STEREO_SCENES_MAX          8
+
 #include <stdio.h>
 #include <array>
 #include <limits.h>
@@ -196,6 +199,9 @@ typedef struct {
     int                 StereoAltDepthMode;     // the other profile's Depth Mode and depths (swapped in
     int                 StereoAltLayerDepth[5]; // by settings3dsSwapDepthProfile)
     int                 StereoAltMode7Tilt;     // the other profile's Mode 7 Floor Tilt
+    int                 StereoSceneSwitch;      // per-game: the profile follows the scene (scenes learned below)
+    u32                 StereoScenes[2][STEREO_SCENES_MAX]; // per-game: scene keys learned for profile A and B,
+                                                // newest first, 0 = empty (saved in configs/<game>.scn)
     int                 SuperFXFast;            // per-game: 0 = Super FX at about its real speed, 1 = as fast as it can
 
     // --- GAME-SPECIFIC ---

@@ -447,6 +447,197 @@ static void stereoAutoReset(int mode)
     }
 }
 
+// ---- Switch Profile by Scene ----
+// The depth profile (A or B) follows the scene. A scene is told apart by how the game has set up the
+// PPU for most of a frame's lines: the BG mode, which layers are on the main and sub screens, and
+// where each of those layers keeps its tile map and tiles in VRAM. Scrolling, colours, windows and
+// brightness are left out, so a scene keeps its key while it scrolls or fades. The player teaches
+// it: picking a profile (menu or Swap Depth Profile hotkey) files the scene on screen under that
+// profile. A scene that isn't filed keeps the profile in use.
+
+#define SCENE_KEYS_PER_FRAME   4
+#define SCENE_SWITCH_FRAMES    6     // a filed scene holds this many drawn frames before the profile follows it
+#define SCENE_LONG_FRAMES      120   // a scene that held this long (2 s) is "the scene before" the next one
+
+static struct {
+    u32 frame;                       // emulated frame the keys are for
+    u32 key[SCENE_KEYS_PER_FRAME];
+    u16 lines[SCENE_KEYS_PER_FRAME];
+    int count;
+} sceneLines = { 0xFFFFFFFF, {0}, {0}, 0 };
+
+static struct {
+    u32 crc;            // game
+    u32 evaluated;      // sceneLines.frame last looked at
+    u32 cur;            // scene on screen (0: none yet)
+    u32 stable;         // drawn frames it has held
+    u32 before;         // the long scene before it (0: none)
+    int beforeProfile;  // the profile in use when that one ended
+} scene = { 0, 0xFFFFFFFF, 0, 0, 0, 0 };
+
+static u32 sceneKeyNow()
+{
+    static const u8 bgCount[8] = { 4, 3, 2, 2, 2, 2, 1, 1 };
+    u8 mode = PPU.BGMode & 7;
+    u8 tm = Memory.FillRAM[0x212c] & 0x1f, ts = Memory.FillRAM[0x212d] & 0x1f;
+    u32 h = 2166136261u;   // FNV-1a
+
+#define SCENE_MIX(v) h = (h ^ (u32)(v)) * 16777619u
+    SCENE_MIX(mode);
+    SCENE_MIX(PPU.BG3Priority);
+    SCENE_MIX(tm);
+    SCENE_MIX(ts);
+    for (int i = 0; i < bgCount[mode]; i++) {
+        if (!((tm | ts) & (1 << i)))
+            continue;
+        SCENE_MIX(i);
+        SCENE_MIX(PPU.BG[i].SCBase);
+        SCENE_MIX(PPU.BG[i].SCSize);
+        SCENE_MIX(PPU.BG[i].NameBase);
+        SCENE_MIX(PPU.BG[i].BGSize);
+    }
+#undef SCENE_MIX
+
+    return h ? h : 1;   // 0 means "empty"
+}
+
+// Called for each range of lines the frame draws (not the black ones), with the PPU set up for them.
+void gpu3dsStereoSceneNote(u32 frame, int lines)
+{
+    if (lines <= 0)
+        return;
+
+    if (sceneLines.frame != frame) {
+        sceneLines.frame = frame;
+        sceneLines.count = 0;
+    }
+
+    u32 key = sceneKeyNow();
+    for (int i = 0; i < sceneLines.count; i++) {
+        if (sceneLines.key[i] == key) {
+            sceneLines.lines[i] += lines;
+            return;
+        }
+    }
+    if (sceneLines.count < SCENE_KEYS_PER_FRAME) {
+        sceneLines.key[sceneLines.count] = key;
+        sceneLines.lines[sceneLines.count] = lines;
+        sceneLines.count++;
+    }
+}
+
+static int sceneProfileOf(u32 key)
+{
+    for (int p = 0; p < 2; p++)
+        for (int i = 0; i < STEREO_SCENES_MAX; i++)
+            if (settings3DS.StereoScenes[p][i] == key)
+                return p;
+    return -1;
+}
+
+// File a scene under a profile: first in its list (the oldest drops off a full list), out of the other.
+static void sceneFile(u32 key, int profile)
+{
+    for (int p = 0; p < 2; p++) {
+        u32 *list = settings3DS.StereoScenes[p];
+        for (int i = 0; i < STEREO_SCENES_MAX; i++) {
+            if (list[i] == key) {
+                memmove(&list[i], &list[i + 1], (STEREO_SCENES_MAX - 1 - i) * sizeof(u32));
+                list[STEREO_SCENES_MAX - 1] = 0;
+                i--;
+            }
+        }
+    }
+
+    u32 *list = settings3DS.StereoScenes[profile];
+    memmove(&list[1], &list[0], (STEREO_SCENES_MAX - 1) * sizeof(u32));
+    list[0] = key;
+}
+
+// Once per emulated frame that is drawn (the menu redraws the same frame: not counted again).
+static void sceneUpdate()
+{
+    if (scene.crc != Memory.ROMCRC32) {
+        memset(&scene, 0, sizeof(scene));
+        scene.crc = Memory.ROMCRC32;
+        scene.evaluated = sceneLines.frame;   // whatever is there is from the game before
+        return;
+    }
+
+    if (!sceneLines.count || sceneLines.frame == scene.evaluated)
+        return;
+    scene.evaluated = sceneLines.frame;
+
+    int best = 0;
+    for (int i = 1; i < sceneLines.count; i++)
+        if (sceneLines.lines[i] > sceneLines.lines[best])
+            best = i;
+    u32 key = sceneLines.key[best];
+
+    if (key != scene.cur) {
+        if (scene.cur && scene.stable >= SCENE_LONG_FRAMES) {
+            scene.before = scene.cur;
+            scene.beforeProfile = settings3DS.StereoProfile;
+        }
+        scene.cur = key;
+        scene.stable = 0;
+    }
+    if (scene.stable < 0xFFFF)
+        scene.stable++;
+
+    if (settings3DS.StereoSceneSwitch && scene.stable == SCENE_SWITCH_FRAMES) {
+        int p = sceneProfileOf(key);
+        if (p >= 0 && p != settings3DS.StereoProfile)
+            settings3dsSwapDepthProfile();
+    }
+}
+
+// The player picked profile settings3DS.StereoProfile: file the scene on screen under it. The long
+// scene before it, played with the other profile and not filed yet, goes to that one, so one press
+// in a battle files the battle and the map before it. Returns 0: no scene seen yet, 1: filed,
+// 2: filed, and it had been filed under the other profile.
+int gpu3dsStereoSceneLearn()
+{
+    if (scene.crc != Memory.ROMCRC32 || !scene.cur)
+        return 0;
+
+    int p = settings3DS.StereoProfile;
+    int was = sceneProfileOf(scene.cur);
+    sceneFile(scene.cur, p);
+
+    if (scene.before && scene.before != scene.cur && scene.beforeProfile == 1 - p
+        && sceneProfileOf(scene.before) < 0)
+        sceneFile(scene.before, 1 - p);
+
+    settings3DS.isDirty = true;
+    return was == 1 - p ? 2 : 1;
+}
+
+// The profile filed for the scene on screen: 0 A, 1 B, -1 not filed, -2 no scene seen yet.
+int gpu3dsStereoSceneProfile()
+{
+    if (scene.crc != Memory.ROMCRC32 || !scene.cur)
+        return -2;
+    return sceneProfileOf(scene.cur);
+}
+
+void gpu3dsStereoSceneCount(int out[2])
+{
+    for (int p = 0; p < 2; p++) {
+        out[p] = 0;
+        for (int i = 0; i < STEREO_SCENES_MAX; i++)
+            if (settings3DS.StereoScenes[p][i])
+                out[p]++;
+    }
+}
+
+void gpu3dsStereoSceneForget()
+{
+    memset(settings3DS.StereoScenes, 0, sizeof(settings3DS.StereoScenes));
+    scene.before = 0;
+    settings3DS.isDirty = true;
+}
+
 static inline int stereoScrollDelta(u16 now, u16 before)
 {
     int d = (now - before) & 0x3FF;     // BG scroll registers are 10 bits and wrap
@@ -461,6 +652,8 @@ static inline int stereoClampDepth(int d)
 // Called once per drawn frame, before the layers are drawn.
 static void stereoUpdateDepths(SLayerList *list)
 {
+    sceneUpdate();   // may swap the depth profile, so before the mode is read
+
     int mode = settings3DS.StereoDepthMode;
 
     if (mode != stereoAuto.lastMode || Memory.ROMCRC32 != stereoAuto.lastCrc)

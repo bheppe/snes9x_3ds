@@ -1012,7 +1012,35 @@ void makeOptionMenu(std::vector<SMenuItem>& items, std::vector<SMenuTab>& menuTa
                         menu3dsSetScreenDirty();
                         menu3dsMarkTabDirty(TAB_SETTINGS);
                     }
+                    // Switch Profile by Scene: picking a profile files the scene on screen under it,
+                    // also when it is the one already in use
+                    if (settings3DS.StereoSceneSwitch && gpu3dsStereoSceneLearn())
+                        menu3dsMarkTabDirty(TAB_SETTINGS);
                 });
+
+            AddMenuCheckbox(items, "  Switch Profile by Scene"_s, settings3DS.StereoSceneSwitch,
+                []( int val ) {
+                    if (CheckAndUpdate(settings3DS.StereoSceneSwitch, val ? 1 : 0))
+                        menu3dsMarkTabDirty(TAB_SETTINGS);
+                });
+
+            if (settings3DS.StereoSceneSwitch) {
+                int count[2];
+                gpu3dsStereoSceneCount(count);
+                int here = gpu3dsStereoSceneProfile();
+                char line[64];
+                snprintf(line, sizeof(line), "  Learned scenes: A %d, B %d. This scene: %s",
+                    count[0], count[1], here == 0 ? "A" : here == 1 ? "B" : "new");
+                AddMenuDisabledOption(items, std::string(line));
+                AddMenuDisabledOption(items, "  Pick A or B above (or press the Swap Depth"_s);
+                AddMenuDisabledOption(items, "  Profile hotkey) in a scene: from then on the"_s);
+                AddMenuDisabledOption(items, "  profile follows that scene by itself. Scenes"_s);
+                AddMenuDisabledOption(items, "  not learned keep the profile in use."_s);
+                items.emplace_back([](int val) {
+                    gpu3dsStereoSceneForget();
+                    menu3dsMarkTabDirty(TAB_SETTINGS);
+                }, MenuItemType::Action, "  Forget Learned Scenes"_s, ""_s);
+            }
 
             AddMenuPicker(items, "  Depth Mode"_s,
                 "Auto: works out the depths while you play and uses the\n"
@@ -1487,6 +1515,57 @@ void makeCheatMenu(SMenuTab& tab)
 //----------------------------------------------------------------------
 // Read/write all possible game specific settings.
 //----------------------------------------------------------------------
+//----------------------------------------------------------------------
+// Switch Profile by Scene: its setting and the scenes it learned, in a
+// file of their own next to the game config (configs/<game>.scn), so the
+// game config keeps the format it has upstream.
+//----------------------------------------------------------------------
+static void settingsReadWriteScenes(bool writeMode)
+{
+    char path[PATH_MAX];
+    file3dsGetRelatedPath(Memory.ROMFilename, path, sizeof(path), ".scn", "configs");
+    if (path[0] == '\0')
+        return;
+
+    if (writeMode) {
+        bool any = settings3DS.StereoSceneSwitch != 0;
+        for (int p = 0; p < 2; p++)
+            for (int i = 0; i < STEREO_SCENES_MAX; i++)
+                any |= settings3DS.StereoScenes[p][i] != 0;
+        if (!any) {
+            remove(path);   // nothing to keep (and usually no file)
+            return;
+        }
+
+        FILE *f = fopen(path, "w");
+        if (!f)
+            return;
+        fprintf(f, "# Snes9x 3D: Switch Profile by Scene\nSwitch=%d\n", settings3DS.StereoSceneSwitch);
+        for (int p = 0; p < 2; p++)
+            for (int i = 0; i < STEREO_SCENES_MAX; i++)
+                fprintf(f, "%c%d=%08lx\n", 'A' + p, i, (unsigned long)settings3DS.StereoScenes[p][i]);
+        fclose(f);
+        return;
+    }
+
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;     // none: the defaults stay (off, nothing learned)
+
+    char line[64];
+    while (fgets(line, sizeof(line), f)) {
+        int value, index;
+        char profile;
+        unsigned long key;
+        if (sscanf(line, "Switch=%d", &value) == 1)
+            settings3DS.StereoSceneSwitch = value ? 1 : 0;
+        else if (sscanf(line, "%c%d=%lx", &profile, &index, &key) == 3
+                 && (profile == 'A' || profile == 'B') && index >= 0 && index < STEREO_SCENES_MAX)
+            settings3DS.StereoScenes[profile - 'A'][index] = (u32)key;
+    }
+    fclose(f);
+}
+
 bool settingsReadWriteFullListByGame(bool writeMode)
 {
     char path[PATH_MAX];
@@ -1641,6 +1720,8 @@ bool settingsReadWriteFullListByGame(bool writeMode)
         snprintf(keyBuf, sizeof(keyBuf), "ButtonMapping%s_0=%%d\n", hotkeyName);
         config3dsReadWriteBitmask(stream, writeMode, keyBuf, &settings3DS.ButtonHotkeys[i].MappingBitmasks[0]);
     }
+
+    settingsReadWriteScenes(writeMode);
 
     return true;
 }
