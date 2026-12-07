@@ -6,8 +6,21 @@
 #define STEREO_DEPTH_RECOMMENDED   1   // list for known games, otherwise a general preset (default)
 #define STEREO_DEPTH_AUTO          2   // estimated from layer scroll speeds, Recommended while nothing scrolls
 
-// Switch Profile by Scene: scenes learned per depth profile (A, B)
+// Depth profiles per game (A..D): how many there can be, and the scenes learned per profile
+// for Switch Profile by Scene
+#define STEREO_PROFILES_MAX        4
 #define STEREO_SCENES_MAX          8
+
+// How the depth profile in use is shown in game (StereoShowProfile)
+#define STEREO_SHOW_OFF            0
+#define STEREO_SHOW_SWITCH         1   // a message when it switches by itself
+#define STEREO_SHOW_ALWAYS         2   // its letter in the top screen's corner
+
+typedef struct {
+    int     DepthMode;
+    int     LayerDepth[5];
+    int     Mode7Tilt;
+} SStereoProfile;
 
 #include <stdio.h>
 #include <array>
@@ -195,13 +208,18 @@ typedef struct {
     int                 StereoLayerDepth[5];    // BG1..BG4, OBJ: disparity in SNES pixels at full slider, -8..8
                                                 // (positive = out of the screen, negative = behind it, 0 = screen plane)
     int                 StereoDepthMode;        // per-game: how the layer depths are chosen (STEREO_DEPTH_*)
-    int                 StereoProfile;          // per-game: which depth profile is in use, 0 = A, 1 = B
-    int                 StereoAltDepthMode;     // the other profile's Depth Mode and depths (swapped in
-    int                 StereoAltLayerDepth[5]; // by settings3dsSwapDepthProfile)
-    int                 StereoAltMode7Tilt;     // the other profile's Mode 7 Floor Tilt
+    int                 StereoProfile;          // per-game: which depth profile is in use, 0 = A .. 3 = D
+    int                 StereoProfiles;         // per-game: how many depth profiles there are, 2..STEREO_PROFILES_MAX
+    SStereoProfile      StereoSaved[STEREO_PROFILES_MAX]; // per-game: the profiles; the one in use is in
+                                                // StereoDepthMode, StereoLayerDepth and StereoMode7Tilt instead
+                                                // (what the menu edits), its entry here is out of date
+    int                 StereoAltDepthMode;     // only for the game config, which keeps profiles A and B as
+    int                 StereoAltLayerDepth[5]; // upstream has it: the one in use and the other one (these);
+    int                 StereoAltMode7Tilt;     // C and D, and which one is in use, go to configs/<game>.scn
     int                 StereoSceneSwitch;      // per-game: the profile follows the scene (scenes learned below)
-    u32                 StereoScenes[2][STEREO_SCENES_MAX]; // per-game: scene keys learned for profile A and B,
-                                                // newest first, 0 = empty (saved in configs/<game>.scn)
+    u32                 StereoScenes[STEREO_PROFILES_MAX][STEREO_SCENES_MAX]; // per-game: scene keys learned
+                                                // per profile, newest first, 0 = empty (in configs/<game>.scn)
+    int                 StereoShowProfile;      // per-game: STEREO_SHOW_*
     int                 SuperFXFast;            // per-game: 0 = Super FX at about its real speed, 1 = as fast as it can
 
     // --- GAME-SPECIFIC ---
@@ -311,7 +329,12 @@ void settings3dsUpdate(bool includeGameSettings);
 bool settingsSave(bool includeGameSettings);
 void settings3dsApplyScreenLayout();
 void settings3dsApplyScreenStretch();
-void settings3dsSwapDepthProfile();
+void settings3dsSwapDepthProfile();            // the next depth profile (the hotkey)
+void settings3dsSelectDepthProfile(int profile);
+void settings3dsStoreDepthProfile();           // the one in use into StereoSaved
+int settings3dsDepthProfilesForConfig();       // A or B in use and StereoAlt* the other, for the game config;
+void settings3dsDepthProfilesAfterConfig(int inUse); // returns the one in use, to give back to this
+void settings3dsDepthProfilesFromConfig();     // StereoSaved's A and B from what the game config read
 
 const char *settings3dsGetAppVersion(const char *prefix, const char *suffix = NULL);
 

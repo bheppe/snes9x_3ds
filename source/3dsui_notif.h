@@ -5,7 +5,7 @@
 #include <3ds.h>
 
 #define NOTIF_MSG_WIDTH_MAX 256
-#define NOTIF_FPS_WIDTH_MAX 64
+#define NOTIF_FPS_WIDTH_MAX 128   // the frame rate and the depth profile tag
 #define NOTIF_TEXT_MAX 64
 #define NOTIF_TEXT_HEIGHT_MAX 16
 
@@ -53,6 +53,9 @@ void notif3dsTrigger(Notif::Event event, Notif::Type type, double durationInMs =
 // Shows immediately and stays visible; the next notif3dsTrigger replaces it in place.
 void notif3dsTriggerPersistent(Notif::Event event, Notif::Type type, const char *miscMessage = NULL);
 void notif3dsFpsUpdate(float fps);
+// A short tag shown with the frame rate in the top-right corner (also without Show FPS);
+// "" for none. Cheap to call every frame.
+void notif3dsSetTag(const char *tag);
 void notif3dsTick();
 void notif3dsSync();
 void notif3dsHide();

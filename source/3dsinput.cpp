@@ -179,13 +179,17 @@ u32 input3dsScanInputForEmulation()
             settings3dsSwapDepthProfile();
             GPU3DS.gameScreenBufferDesync = true;
             // Switch Profile by Scene: the profile picked here is the one for this scene
-            int learned = settings3DS.StereoSceneSwitch ? gpu3dsStereoSceneLearn() : 0;
-            const char *msg[2][3] = {
-                { "Depth profile A", "Depth profile A, scene learned", "Depth profile A, scene moved from B" },
-                { "Depth profile B", "Depth profile B, scene learned", "Depth profile B, scene moved from A" },
-            };
-            notif3dsTrigger(Notif::Misc, Notif::Type::Info, learned ? 1500 : 1000,
-                msg[settings3DS.StereoProfile ? 1 : 0][learned]);
+            int from = -1;
+            int learned = settings3DS.StereoSceneSwitch ? gpu3dsStereoSceneLearn(&from) : 0;
+            char msg[48];
+            char letter = 'A' + settings3DS.StereoProfile;
+            if (learned == 2)
+                snprintf(msg, sizeof(msg), "Depth profile %c, scene moved from %c", letter, 'A' + from);
+            else if (learned == 1)
+                snprintf(msg, sizeof(msg), "Depth profile %c, scene learned", letter);
+            else
+                snprintf(msg, sizeof(msg), "Depth profile %c", letter);
+            notif3dsTrigger(Notif::Misc, Notif::Type::Info, learned ? 1500 : 1000, msg);
         }
 
         if (hotkeyPressed(HOTKEY_TOGGLE_GUIDE, currKeysHeld, keysDown)) {

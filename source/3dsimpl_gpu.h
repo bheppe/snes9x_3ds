@@ -216,9 +216,10 @@ void gpu3dsStereoGetDepths(int out[5]);   // depths in use right now (Manual: th
 void gpu3dsStereoGetRecommended(int out[5]);   // depths Recommended mode uses for the current game
 // Switch Profile by Scene (see 3dsimpl_gpu.cpp)
 void gpu3dsStereoSceneNote(u32 frame, int lines);   // a range of lines drawn with the PPU as it is now
-int gpu3dsStereoSceneLearn();    // file the scene on screen under the profile in use: 0 none, 1 filed, 2 moved from the other
-int gpu3dsStereoSceneProfile();  // profile filed for the scene on screen: 0 A, 1 B, -1 not filed, -2 no scene yet
-void gpu3dsStereoSceneCount(int out[2]);   // scenes filed under A and B
+int gpu3dsStereoSceneLearn(int *from = NULL);  // file the scene on screen under the profile in use:
+                                 // 0 none, 1 filed, 2 moved from profile *from
+int gpu3dsStereoSceneProfile();  // profile filed for the scene on screen: 0 A .. 3 D, -1 not filed, -2 no scene yet
+void gpu3dsStereoSceneCount(int *out);   // scenes filed under each profile (STEREO_PROFILES_MAX of them)
 void gpu3dsStereoSceneForget();
 bool gpu3dsStereoTiltActive();   // Mode 7 floor tilt wanted: the Mode 7 builder reports its lines
 void gpu3dsStereoBeginEmulatedFrame();   // before emulating a frame that is going to be shown

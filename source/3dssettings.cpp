@@ -112,12 +112,17 @@ void settings3dsResetGameDefaults() {
     settings3DS.StereoMode7Tilt = 6;
     settings3DS.StereoDepthMode = STEREO_DEPTH_RECOMMENDED;
     settings3DS.StereoProfile = 0;
+    settings3DS.StereoProfiles = 2;
     settings3DS.StereoAltDepthMode = settings3DS.StereoDepthMode;
     for (int i = 0; i < 5; i++)
         settings3DS.StereoAltLayerDepth[i] = settings3DS.StereoLayerDepth[i];
     settings3DS.StereoAltMode7Tilt = settings3DS.StereoMode7Tilt;
+    settings3dsStoreDepthProfile();   // every profile starts from the defaults above
+    for (int p = 1; p < STEREO_PROFILES_MAX; p++)
+        settings3DS.StereoSaved[p] = settings3DS.StereoSaved[0];
     settings3DS.StereoSceneSwitch = 0;
     memset(settings3DS.StereoScenes, 0, sizeof(settings3DS.StereoScenes));
+    settings3DS.StereoShowProfile = STEREO_SHOW_OFF;
     settings3DS.SuperFXFast = 0;
     settings3DS.Volume = settings3DS.GlobalVolume;
     settings3DS.MaxFrameSkips = 1;
@@ -146,22 +151,66 @@ void settings3dsResetGameDefaults() {
     }
 }
 
-// Two depth profiles per game (e.g. overworld and battle): the active one lives in
-// StereoDepthMode / StereoLayerDepth, which everything else reads, and the other one
-// is kept aside. Switching swaps them.
+// Up to STEREO_PROFILES_MAX depth profiles per game (e.g. overworld, battle, menus). The one in use
+// lives in StereoDepthMode / StereoLayerDepth / StereoMode7Tilt, which everything else reads and the
+// menu edits; the others wait in StereoSaved.
+void settings3dsStoreDepthProfile() {
+    SStereoProfile &p = settings3DS.StereoSaved[settings3DS.StereoProfile];
+    p.DepthMode = settings3DS.StereoDepthMode;
+    for (int i = 0; i < 5; i++)
+        p.LayerDepth[i] = settings3DS.StereoLayerDepth[i];
+    p.Mode7Tilt = settings3DS.StereoMode7Tilt;   // the floor tilt is part of the profile too
+}
+
+static void loadDepthProfile(int profile) {
+    const SStereoProfile &p = settings3DS.StereoSaved[profile];
+    settings3DS.StereoDepthMode = p.DepthMode;
+    for (int i = 0; i < 5; i++)
+        settings3DS.StereoLayerDepth[i] = p.LayerDepth[i];
+    settings3DS.StereoMode7Tilt = p.Mode7Tilt;
+    settings3DS.StereoProfile = profile;
+}
+
+void settings3dsSelectDepthProfile(int profile) {
+    if (profile < 0 || profile >= settings3DS.StereoProfiles || profile == settings3DS.StereoProfile)
+        return;
+    settings3dsStoreDepthProfile();
+    loadDepthProfile(profile);
+}
+
 void settings3dsSwapDepthProfile() {
-    int mode = settings3DS.StereoDepthMode;
-    settings3DS.StereoDepthMode = settings3DS.StereoAltDepthMode;
-    settings3DS.StereoAltDepthMode = mode;
-    for (int i = 0; i < 5; i++) {
-        int d = settings3DS.StereoLayerDepth[i];
-        settings3DS.StereoLayerDepth[i] = settings3DS.StereoAltLayerDepth[i];
-        settings3DS.StereoAltLayerDepth[i] = d;
-    }
-    int tilt = settings3DS.StereoMode7Tilt;   // the floor tilt is part of the profile too
-    settings3DS.StereoMode7Tilt = settings3DS.StereoAltMode7Tilt;
-    settings3DS.StereoAltMode7Tilt = tilt;
-    settings3DS.StereoProfile ^= 1;
+    int count = settings3DS.StereoProfiles < 2 ? 2 : settings3DS.StereoProfiles;
+    settings3dsSelectDepthProfile((settings3DS.StereoProfile + 1) % count);
+}
+
+// The game config keeps two profiles the way upstream does: the one in use (StereoProfile 0 or 1,
+// in the fields everything reads) and the other one in StereoAlt*. With C or D in use, A is
+// written as the one in use; configs/<game>.scn says which one really is.
+int settings3dsDepthProfilesForConfig() {
+    int inUse = settings3DS.StereoProfile;
+    settings3dsStoreDepthProfile();
+    loadDepthProfile(inUse < 2 ? inUse : 0);
+    const SStereoProfile &other = settings3DS.StereoSaved[1 - settings3DS.StereoProfile];
+    settings3DS.StereoAltDepthMode = other.DepthMode;
+    for (int i = 0; i < 5; i++)
+        settings3DS.StereoAltLayerDepth[i] = other.LayerDepth[i];
+    settings3DS.StereoAltMode7Tilt = other.Mode7Tilt;
+    return inUse;
+}
+
+void settings3dsDepthProfilesAfterConfig(int inUse) {
+    loadDepthProfile(inUse);
+}
+
+void settings3dsDepthProfilesFromConfig() {
+    int inUse = settings3DS.StereoProfile & 1;
+    settings3DS.StereoProfile = inUse;
+    settings3dsStoreDepthProfile();
+    SStereoProfile &other = settings3DS.StereoSaved[1 - inUse];
+    other.DepthMode = settings3DS.StereoAltDepthMode;
+    for (int i = 0; i < 5; i++)
+        other.LayerDepth[i] = settings3DS.StereoAltLayerDepth[i];
+    other.Mode7Tilt = settings3DS.StereoAltMode7Tilt;
 }
 
 void settings3dsApplyScreenStretch() {

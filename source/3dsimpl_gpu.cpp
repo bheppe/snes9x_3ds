@@ -8,6 +8,7 @@
 #include <3ds.h>
 #include "3dsgpu.h"
 #include "3dsimpl.h"
+#include "3dsui_notif.h"
 #include "3dsimpl_gpu.h"
 #include "3dslog.h"
 #include "3dssettings.h"
@@ -448,7 +449,7 @@ static void stereoAutoReset(int mode)
 }
 
 // ---- Switch Profile by Scene ----
-// The depth profile (A or B) follows the scene. A scene is told apart by how the game has set up the
+// The depth profile (A..D) follows the scene. A scene is told apart by how the game has set up the
 // PPU for most of a frame's lines: the BG mode, which layers are on the main and sub screens, and
 // where each of those layers keeps its tile map and tiles in VRAM. Scrolling, colours, windows and
 // brightness are left out, so a scene keeps its key while it scrolls or fades. The player teaches
@@ -528,7 +529,7 @@ void gpu3dsStereoSceneNote(u32 frame, int lines)
 
 static int sceneProfileOf(u32 key)
 {
-    for (int p = 0; p < 2; p++)
+    for (int p = 0; p < settings3DS.StereoProfiles; p++)   // profiles taken away since don't count
         for (int i = 0; i < STEREO_SCENES_MAX; i++)
             if (settings3DS.StereoScenes[p][i] == key)
                 return p;
@@ -538,7 +539,7 @@ static int sceneProfileOf(u32 key)
 // File a scene under a profile: first in its list (the oldest drops off a full list), out of the other.
 static void sceneFile(u32 key, int profile)
 {
-    for (int p = 0; p < 2; p++) {
+    for (int p = 0; p < STEREO_PROFILES_MAX; p++) {
         u32 *list = settings3DS.StereoScenes[p];
         for (int i = 0; i < STEREO_SCENES_MAX; i++) {
             if (list[i] == key) {
@@ -587,16 +588,22 @@ static void sceneUpdate()
 
     if (settings3DS.StereoSceneSwitch && scene.stable == SCENE_SWITCH_FRAMES) {
         int p = sceneProfileOf(key);
-        if (p >= 0 && p != settings3DS.StereoProfile)
-            settings3dsSwapDepthProfile();
+        if (p >= 0 && p != settings3DS.StereoProfile) {
+            settings3dsSelectDepthProfile(p);
+            if (settings3DS.StereoShowProfile == STEREO_SHOW_SWITCH) {
+                char msg[32];
+                snprintf(msg, sizeof(msg), "Depth profile %c (scene)", 'A' + p);
+                notif3dsTrigger(Notif::Misc, Notif::Type::Info, 1000, msg);
+            }
+        }
     }
 }
 
 // The player picked profile settings3DS.StereoProfile: file the scene on screen under it. The long
-// scene before it, played with the other profile and not filed yet, goes to that one, so one press
-// in a battle files the battle and the map before it. Returns 0: no scene seen yet, 1: filed,
-// 2: filed, and it had been filed under the other profile.
-int gpu3dsStereoSceneLearn()
+// scene before it, played with another profile and not filed yet, goes to the profile it was played
+// with, so one press in a battle files the battle and the map before it. Returns 0: no scene seen
+// yet, 1: filed, 2: filed, and it had been filed under profile *from.
+int gpu3dsStereoSceneLearn(int *from)
 {
     if (scene.crc != Memory.ROMCRC32 || !scene.cur)
         return 0;
@@ -605,15 +612,17 @@ int gpu3dsStereoSceneLearn()
     int was = sceneProfileOf(scene.cur);
     sceneFile(scene.cur, p);
 
-    if (scene.before && scene.before != scene.cur && scene.beforeProfile == 1 - p
-        && sceneProfileOf(scene.before) < 0)
-        sceneFile(scene.before, 1 - p);
+    if (scene.before && scene.before != scene.cur && scene.beforeProfile != p
+        && scene.beforeProfile < settings3DS.StereoProfiles && sceneProfileOf(scene.before) < 0)
+        sceneFile(scene.before, scene.beforeProfile);
 
     settings3DS.isDirty = true;
-    return was == 1 - p ? 2 : 1;
+    if (from)
+        *from = was;
+    return was >= 0 && was != p ? 2 : 1;
 }
 
-// The profile filed for the scene on screen: 0 A, 1 B, -1 not filed, -2 no scene seen yet.
+// The profile filed for the scene on screen: 0 A .. 3 D, -1 not filed, -2 no scene seen yet.
 int gpu3dsStereoSceneProfile()
 {
     if (scene.crc != Memory.ROMCRC32 || !scene.cur)
@@ -621,9 +630,9 @@ int gpu3dsStereoSceneProfile()
     return sceneProfileOf(scene.cur);
 }
 
-void gpu3dsStereoSceneCount(int out[2])
+void gpu3dsStereoSceneCount(int *out)
 {
-    for (int p = 0; p < 2; p++) {
+    for (int p = 0; p < STEREO_PROFILES_MAX; p++) {
         out[p] = 0;
         for (int i = 0; i < STEREO_SCENES_MAX; i++)
             if (settings3DS.StereoScenes[p][i])
